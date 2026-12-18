@@ -9,10 +9,12 @@ import numpy as np
 import geoflux_econ as econ
 
 
-def npv_batch(q, deck, over=None):
+def npv_batch(q, deck, over=None, extra_cost=None):
     """q: (m, T) monthly rates in BOE/d. over: optional {key: scalar or (m,) array}
     that replaces a deck value per row (oil_price, gas_price, var_opex,
-    fixed_opex_month, capex...). Returns (npv, eur_boe, life_months), each (m,)."""
+    fixed_opex_month, capex...). extra_cost: optional additional cost per BOE that can
+    vary by month, shape (T,) or (m, T), e.g. a carbon cost. Returns
+    (npv, eur_boe, life_months), each (m,)."""
     d = {**econ.DEFAULT_DECK, **deck}
     over = over or {}
     q = np.asarray(q, dtype=float)
@@ -30,7 +32,8 @@ def npv_batch(q, deck, over=None):
                + gas_mcf * (1.0 - d["gas_shrink"]) * (mult * gas_p + d["gas_diff"])
                + ngl_bbl * d["ngl_price_pct"] / 100.0 * mult * oil_p)
     royalty = revenue * d["royalty_pct"] / 100.0
-    opcf = (revenue - royalty) * (1.0 - d["prod_tax_pct"] / 100.0) - vol * col("var_opex") - col("fixed_opex_month")
+    extra = 0.0 if extra_cost is None else np.broadcast_to(np.asarray(extra_cost, dtype=float), (m, T))
+    opcf = (revenue - royalty) * (1.0 - d["prod_tax_pct"] / 100.0) - vol * (col("var_opex") + extra) - col("fixed_opex_month")
     neg = opcf < 0
     life = np.where(neg.any(axis=1), neg.argmax(axis=1), T)
     t_idx = np.arange(T)[None, :]
